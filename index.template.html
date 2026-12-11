@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kubernetes Field Explorer</title>
+<meta name="description" content="Search every field of every Kubernetes resource in your cluster, built from kubectl explain --recursive. Works offline, no backend.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23326ce5'/%3E%3Ccircle cx='14' cy='14' r='6' fill='none' stroke='white' stroke-width='3'/%3E%3Cpath d='M19 19l6 6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme:light;
+  --bg:#ffffff; --bg2:#f4f6f9; --ink:#1b2430; --muted:#5d6978; --line:#dde2e9; --line2:#c4ccd6;
+  --accent:#2a5fd0; --accent-bg:#e8effd; --type:#0b7a4f; --req:#b4232a; --req-bg:#fdecec;
+  --enum:#6b35ad; --enum-bg:#f1eafb; --mark:#ffe58a; --shadow:0 1px 6px rgba(27,36,48,.22);
+  --ui:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#12161c; --bg2:#1a2029; --ink:#e6eaf0; --muted:#98a3b2; --line:#29313c; --line2:#3a4553;
+  --accent:#8bb0ff; --accent-bg:#1c2a47; --type:#58d3a2; --req:#ff8d8d; --req-bg:#3a1c20;
+  --enum:#c9a8ff; --enum-bg:#2b2142; --mark:#6b5a00; --shadow:0 1px 8px rgba(0,0,0,.6);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#12161c; --bg2:#1a2029; --ink:#e6eaf0; --muted:#98a3b2; --line:#29313c; --line2:#3a4553;
+    --accent:#8bb0ff; --accent-bg:#1c2a47; --type:#58d3a2; --req:#ff8d8d; --req-bg:#3a1c20;
+    --enum:#c9a8ff; --enum-bg:#2b2142; --mark:#6b5a00; --shadow:0 1px 8px rgba(0,0,0,.6);
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);-webkit-text-size-adjust:100%}
+a{color:var(--accent)}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
+
+/* ---------- header / search ---------- */
+#top{display:grid;grid-template-columns:auto minmax(0,692px) 1fr;align-items:center;gap:24px;
+  padding:14px 24px;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:30}
+.brand{font-weight:650;font-size:1.05rem;letter-spacing:-.01em;color:var(--ink);text-decoration:none;white-space:nowrap}
+.top-nav{justify-self:end;display:flex;gap:4px;align-items:center}
+.nav-link{white-space:nowrap;padding:6px 12px;border-radius:16px;color:var(--muted);text-decoration:none;font-size:.9rem}
+.nav-link:hover{background:var(--bg2);color:var(--ink)}
+body[data-route="browse"] .nav-link[data-r="browse"]{color:var(--ink);font-weight:600}
+.icon-btn{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer}
+.icon-btn:hover{background:var(--bg2);color:var(--ink)}
+
+#sf{position:relative;min-width:0}
+.box{position:relative;display:flex;align-items:center;gap:10px;height:46px;padding:0 6px 0 16px;
+  border:1px solid var(--line2);border-radius:23px;background:var(--bg);transition:box-shadow .15s}
+.box:hover,.box:focus-within{box-shadow:var(--shadow);border-color:transparent}
+.box.open{border-radius:23px 23px 0 0;box-shadow:var(--shadow);border-color:transparent}
+.box>svg{flex:none;color:var(--muted)}
+#q{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;font-size:1.02rem}
+#q::placeholder{color:var(--muted)}
+#clear{width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;display:grid;place-items:center}
+#clear:hover{background:var(--bg2);color:var(--ink)}
+#sugg{position:absolute;left:-1px;right:-1px;top:100%;margin:0;padding:4px 0 8px;list-style:none;z-index:40;
+  background:var(--bg);box-shadow:var(--shadow);border-radius:0 0 23px 23px;border-top:1px solid var(--line);
+  max-height:70vh;overflow:auto}
+.sg{display:flex;align-items:center;gap:12px;padding:7px 18px;cursor:pointer;min-width:0}
+.sg svg{flex:none;color:var(--muted)}
+.sg .path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:14px var(--mono)}
+.sg.on,.sg:hover{background:var(--bg2)}
+.sg-meta{flex:none;color:var(--muted);font:12px var(--mono)}
+.home-actions{display:none;justify-content:center;gap:12px;margin-top:26px}
+.btn{padding:8px 16px;border:1px solid var(--bg2);border-radius:6px;background:var(--bg2);cursor:pointer;font-size:.9rem}
+.btn:hover{border-color:var(--line2)}
+.btn.ghost{background:none;border-color:var(--line);padding:2px 10px;border-radius:14px;font-size:.78rem;color:var(--muted)}
+.btn.ghost:hover{color:var(--ink);border-color:var(--line2);background:var(--bg2)}
+
+/* home layout */
+body[data-route="home"] #top{display:flex;flex-direction:column;align-items:center;gap:26px;border:0;
+  background:transparent;position:static;padding:19vh 20px 0}
+body[data-route="home"] .brand{font-size:clamp(2.1rem,6.4vw,3.4rem);font-weight:600;letter-spacing:-.035em;text-align:center;white-space:normal}
+body[data-route="home"] #sf{width:min(600px,100%)}
+body[data-route="home"] .top-nav{position:absolute;top:12px;right:16px}
+body[data-route="home"] .home-actions{display:flex}
+body[data-route="home"] #sf:has(.box.open) .home-actions{visibility:hidden}
+
+main{padding:0 24px 80px}
+.wrap{max-width:1040px;margin:0 auto}
+
+/* ---------- home ---------- */
+#v-home{text-align:center;padding-top:34px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:640px;margin:0 auto}
+.try{padding:5px 12px;border:1px solid var(--line);border-radius:16px;font:13px var(--mono);color:var(--ink);
+  text-decoration:none;background:var(--bg)}
+.try:hover{background:var(--bg2);border-color:var(--line2)}
+.stats{margin:30px 0 0;color:var(--muted);font-size:.9rem}
+.foot{margin:46px auto 0;max-width:560px;color:var(--muted);font-size:.82rem}
+.foot code,.notice code{font:12px var(--mono);background:var(--bg2);padding:1px 5px;border-radius:4px}
+
+/* ---------- results ---------- */
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 0 6px}
+.filters label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.85rem;min-width:0;max-width:100%}
+.filters select{min-width:0;flex:1 1 auto;max-width:300px;padding:5px 8px;border:1px solid var(--line2);border-radius:16px;background:var(--bg);font-size:.85rem}
+.toggle{padding:5px 13px;border:1px solid var(--line2);border-radius:16px;background:var(--bg);cursor:pointer;font-size:.85rem}
+.toggle:hover{background:var(--bg2)}
+.toggle[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+.linkbtn{border:0;background:none;color:var(--accent);cursor:pointer;font-size:.85rem;padding:5px 4px}
+.linkbtn:hover{text-decoration:underline}
+.summary{color:var(--muted);font-size:.85rem;margin:8px 0 4px}
+.results{max-width:780px}
+.hit{padding:14px 0 12px}
+.hit-title{display:block;font:1.02rem/1.4 var(--mono);text-decoration:none;word-break:break-all}
+.hit-title:hover .path{text-decoration:underline}
+.path{color:var(--muted)}
+.path b{color:var(--accent);font-weight:650}
+.hit-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 0}
+.chip{display:inline-block;font:12px/1.5 var(--mono);padding:0 8px;border-radius:10px;border:1px solid var(--line);
+  background:var(--bg2);color:var(--muted)}
+.chip.type{color:var(--type);border-color:transparent}
+.chip.req{color:var(--req);background:var(--req-bg);border-color:transparent;font-weight:600}
+.chip.en{color:var(--enum);background:var(--enum-bg);border-color:transparent}
+.chip-more{cursor:pointer;background:none;border-style:dashed}
+.chip-more:hover{color:var(--ink);border-color:var(--line2)}
+.hit-res{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 0;font-size:.82rem;color:var(--muted)}
+.rchip{max-width:100%;overflow-wrap:anywhere;font:12px/1.5 var(--mono);padding:0 8px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;background:var(--bg)}
+.rchip:hover{border-color:var(--accent);color:var(--accent)}
+.hit-acts{display:flex;gap:6px;margin-left:auto;padding-left:8px}
+.notice{padding:18px 0;color:var(--muted)}
+.notice strong{color:var(--ink)}
+.dym a{font:.95rem var(--mono)}
+.more{margin:18px 0 0}
+
+/* ---------- browse ---------- */
+.browse{display:grid;grid-template-columns:292px minmax(0,1fr);max-width:1440px;margin:0 auto}
+#side{position:sticky;top:75px;height:calc(100vh - 75px);overflow:auto;border-right:1px solid var(--line);padding:14px 10px 40px 0}
+#rfilter{width:100%;padding:7px 12px;border:1px solid var(--line2);border-radius:16px;background:var(--bg);margin-bottom:10px;outline:0}
+#rfilter:focus{border-color:var(--accent)}
+#rlist{list-style:none;margin:0;padding:0}
+#rlist a{display:flex;align-items:baseline;gap:0;padding:4px 10px;border-radius:6px;text-decoration:none;color:var(--ink);
+  font:13px/1.4 var(--mono);overflow:hidden;white-space:nowrap}
+#rlist a span{color:var(--muted);overflow:hidden;text-overflow:ellipsis;font-size:11.5px}
+#rlist a:hover{background:var(--bg2)}
+#rlist a[aria-current="page"]{background:var(--accent-bg);color:var(--accent);font-weight:600}
+#rlist a[aria-current="page"] span{color:inherit;opacity:.75}
+#bmain{padding:18px 0 0 28px;min-width:0}
+.bhead h1{margin:0;font-size:1.5rem;letter-spacing:-.02em;display:flex;flex-wrap:wrap;align-items:baseline;gap:12px}
+.bhead h1 small{font:13px var(--mono);color:var(--muted);font-weight:400}
+.bdesc{color:var(--muted);max-width:78ch;margin:6px 0 0;font-size:.92rem}
+.btools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 10px;position:sticky;top:75px;z-index:5;background:var(--bg);padding:8px 0}
+#tfilter{flex:1 1 220px;max-width:340px;padding:6px 12px;border:1px solid var(--line2);border-radius:16px;background:var(--bg);outline:0}
+#tfilter:focus{border-color:var(--accent)}
+.tcount{color:var(--muted);font-size:.85rem;margin-left:auto}
+#toggle-side{display:none}
+ul.tree{list-style:none;margin:0;padding:0}
+ul.tree ul.tree{margin-left:10px;padding-left:14px;border-left:1px solid var(--line)}
+.row{position:relative;display:flex;align-items:center;gap:8px;min-height:30px;padding:0 6px;border-radius:6px;font:13.5px var(--mono)}
+.row.has{cursor:pointer}
+.row:hover{background:var(--bg2)}
+.caret{flex:none;width:18px;height:18px;display:grid;place-items:center;border:0;background:none;padding:0;color:var(--muted);cursor:pointer}
+.caret svg{transition:transform .12s}
+.node.open>.row .caret svg{transform:rotate(90deg)}
+.spacer{flex:none;width:18px}
+.name{font-weight:600;overflow-wrap:anywhere;min-width:0}
+.acts{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;gap:4px;opacity:0;padding-left:8px;background:var(--bg2)}
+.row:hover .acts,.row:focus-within .acts{opacity:1}
+@media (hover:none){.acts{position:static;transform:none;opacity:.85;margin-left:auto;padding-left:0;background:none}.row{flex-wrap:wrap;padding:3px 6px}}
+.row.flash{animation:flash 2.2s ease-out}
+@keyframes flash{from{background:var(--mark)}to{background:transparent}}
+.row .chip{overflow-wrap:anywhere;min-width:0}
+.row .enums{display:flex;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%}
+
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);
+  padding:8px 16px;border-radius:8px;font-size:.88rem;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:90}
+#toast.show{opacity:1;transform:translateX(-50%)}
+#fatal{padding:60px 24px;text-align:center;color:var(--req)}
+
+@media (max-width:900px){
+  .browse{grid-template-columns:minmax(0,1fr)}
+  #side{display:none;position:static;height:auto;max-height:50vh;border-right:0;border-bottom:1px solid var(--line);padding:12px 0}
+  body.side-open #side{display:block}
+  #bmain{padding-left:0}
+  #toggle-side{display:inline-block}
+}
+@media (max-width:720px){
+  #top{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand nav" "sf sf";gap:10px 12px;padding:10px 14px}
+  .brand{grid-area:brand;white-space:normal;line-height:1.2}.top-nav{grid-area:nav}#sf{grid-area:sf}
+  body[data-route="home"] #top{display:flex}
+  main{padding:0 14px 60px}
+  .nav-link .long{display:none}
+  .row{flex-wrap:wrap;padding:3px 6px}
+  ul.tree ul.tree{margin-left:6px;padding-left:9px}
+  html{scroll-padding-top:120px}
+  #side{position:static}
+  .btools{position:static}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-route="home">
+
+<header id="top">
+  <a class="brand" href="#/">Kubernetes Field Explorer</a>
+
+  <form id="sf" role="search" autocomplete="off">
+    <div class="box" id="box">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+      <input id="q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugg"
+             aria-label="Search Kubernetes fields" placeholder="Search a field, e.g. containerPort" spellcheck="false" autocapitalize="off" autocorrect="off">
+      <button type="button" id="clear" aria-label="Clear search" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <ul id="sugg" role="listbox" hidden></ul>
+    </div>
+    <div class="home-actions">
+      <button class="btn" type="submit">Search fields</button>
+      <button class="btn" type="button" id="random">Random field</button>
+    </div>
+  </form>
+
+  <nav class="top-nav" aria-label="Views">
+    <a class="nav-link" data-r="browse" href="#/browse">Browse<span class="long"> resources</span></a>
+    <button class="icon-btn" id="theme" type="button" aria-label="Toggle light / dark theme" title="Toggle theme">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
+    </button>
+  </nav>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section id="v-home">
+    <div class="chips" id="examples"></div>
+    <p class="stats" id="stats"></p>
+    <p class="foot">Built from <code>kubectl explain --recursive</code>, so each field has a name, type, required flag and enum values.
+      Descriptions aren't in that output. Copy the <code>kubectl explain</code> command from any result to read them.
+      Press <code>/</code> anywhere to search.</p>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="v-search" class="wrap" hidden>
+    <div class="filters" id="filters">
+      <label>Resource <select id="f-res" aria-label="Limit to one resource"></select></label>
+      <button type="button" class="toggle" id="f-req" aria-pressed="false">Required</button>
+      <button type="button" class="toggle" id="f-en" aria-pressed="false">Has enum values</button>
+      <button type="button" class="linkbtn" id="f-clear" hidden>Clear filters</button>
+    </div>
+    <div class="summary" id="summary" aria-live="polite"></div>
+    <div class="results" id="results"></div>
+  </section>
+
+  <!-- BROWSE -->
+  <section id="v-browse" class="browse" hidden>
+    <aside id="side" aria-label="Resources">
+      <input id="rfilter" type="search" placeholder="Filter resources" aria-label="Filter resources">
+      <ul id="rlist"></ul>
+    </aside>
+    <div id="bmain">
+      <div class="bhead">
+        <h1 id="btitle"></h1>
+        <p class="bdesc" id="bdesc"></p>
+      </div>
+      <div class="btools">
+        <button type="button" class="btn ghost" id="toggle-side">Resources</button>
+        <input id="tfilter" type="search" placeholder="Filter fields in this resource" aria-label="Filter fields in this resource">
+        <button type="button" class="btn ghost" id="expand">Expand all</button>
+        <button type="button" class="btn ghost" id="collapse">Collapse all</button>
+        <span class="tcount" id="tcount"></span>
+      </div>
+      <div id="tree-wrap"></div>
+    </div>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript><p id="fatal">This page needs JavaScript to search the embedded schema.</p></noscript>
+
+<!--K8S_DATA-->
+
+<script>
+(function(){
+'use strict';
+
+/* ================= data ================= */
+const rawEl = document.getElementById('k8s-data');
+if (!rawEl){
+  document.querySelector('main').innerHTML = '<p id="fatal">No embedded data found. Run build.py to generate index.html.</p>';
+  return;
+}
+const DATA = JSON.parse(rawEl.textContent);
+
+const $ = (s, el) => (el || document).querySelector(s);
+function h(tag, props){
+  const el = document.createElement(tag);
+  if (props) for (const k in props){
+    const v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.slice(0,2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (let i = 2; i < arguments.length; i++){
+    const kids = [].concat(arguments[i]);
+    for (const kid of kids){
+      if (kid == null || kid === false) continue;
+      el.append(kid);
+    }
+  }
+  return el;
+}
+
+/* API group = everything after the FIRST dot (core resources have none). */
+function groupOf(n){ const i = n.indexOf('.'); return i < 0 ? 'core' : n.slice(i + 1); }
+function shortOf(n){ const i = n.indexOf('.'); return i < 0 ? n : n.slice(0, i); }
+function resRank(n){
+  if (n.indexOf('.') < 0) return 0;
+  const g = groupOf(n);
+  return (/^(apps|batch|autoscaling|policy)$/.test(g) || /(^|\.)k8s\.io$/.test(g)) ? 1 : 2;
+}
+const byRes = (a, b) => resRank(a) - resRank(b) || (a < b ? -1 : a > b ? 1 : 0);
+const RES = Object.keys(DATA).sort(byRes);
+
+function countNodes(nodes){ let n = 0; for (const f of nodes) n += 1 + countNodes(f.children); return n; }
+
+/* ================= search index =================
+   One entry per unique (path, type, required, enum); `res` lists every
+   resource that has exactly that field, so a pod-template field that
+   appears in 20 workload kinds is one result, not twenty. */
+const groups = new Map();
+let nodeTotal = 0;
+(function build(){
+  function walk(nodes, prefix, depth, r){
+    for (const n of nodes){
+      nodeTotal++;
+      const p = prefix ? prefix + '.' + n.name : n.name;
+      const key = p + '\u0001' + n.type + '\u0001' + (n.required ? 1 : 0) + '\u0001' + (n.enum || '');
+      let e = groups.get(key);
+      if (!e){
+        e = { p, lp: p.toLowerCase(), leaf: n.name, lleaf: n.name.toLowerCase(), type: n.type,
+              ltype: n.type.toLowerCase(), req: !!n.required, enum: n.enum || '', lenum: (n.enum || '').toLowerCase(),
+              depth, res: [] };
+        groups.set(key, e);
+      }
+      e.res.push(r);
+      if (n.children.length) walk(n.children, p, depth + 1, r);
+    }
+  }
+  for (const r of RES) walk(DATA[r].fields, '', 1, r);
+})();
+const ENTRIES = Array.from(groups.values());
+groups.clear();
+const LEAVES = Array.from(new Set(ENTRIES.map(e => e.leaf)));
+
+function search(q, f){
+  const toks = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const out = [];
+  for (const e of ENTRIES){
+    if (f.req && !e.req) continue;
+    if (f.en && !e.enum) continue;
+    if (f.res && e.res.indexOf(f.res) < 0) continue;
+    let s = 0;
+    for (const t of toks){
+      let ts;
+      if (e.lleaf === t) ts = 100;
+      else if (e.lleaf.startsWith(t)) ts = 70;
+      else if (e.lleaf.includes(t)) ts = 50;
+      else if (('.' + e.lp + '.').includes('.' + t + '.')) ts = 30;
+      else if (e.lp.includes(t)) ts = 18;
+      else if (e.ltype.includes(t) || e.lenum.includes(t)) ts = 6;
+      else { s = -1; break; }
+      s += ts;
+    }
+    if (s < 0) continue;
+    s += Math.min(e.res.length, 40) * 0.15 - e.depth * 0.8;
+    out.push([s, e]);
+  }
+  out.sort((a, b) => b[0] - a[0] || a[1].p.length - b[1].p.length || (a[1].p < b[1].p ? -1 : 1));
+  return { toks, hits: out.map(x => x[1]) };
+}
+
+function lev(a, b){
+  const m = a.length, n = b.length;
+  let prev = Array.from({length: n + 1}, (_, i) => i);
+  for (let i = 1; i <= m; i++){
+    const cur = [i];
+    for (let j = 1; j <= n; j++)
+      cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+function didYouMean(q){
+  const s = q.toLowerCase().replace(/\s+/g, '');
+  if (s.length < 3) return [];
+  const lim = Math.max(2, Math.floor(s.length / 4));
+  const scored = [];
+  for (const l of LEAVES){
+    const ll = l.toLowerCase();
+    if (Math.abs(ll.length - s.length) > lim) continue;
+    const d = lev(s, ll);
+    if (d <= lim) scored.push([d, l]);
+  }
+  scored.sort((a, b) => a[0] - b[0] || a[1].length - b[1].length);
+  return scored.slice(0, 6).map(x => x[1]);
+}
+
+/* ================= rendering helpers ================= */
+function flagsFor(text, toks){
+  const lt = text.toLowerCase(), f = new Uint8Array(text.length);
+  for (const t of toks){
+    if (!t) continue;
+    let i = 0;
+    while ((i = lt.indexOf(t, i)) !== -1){ f.fill(1, i, i + t.length); i += t.length; }
+  }
+  return f;
+}
+/* path with muted ancestors, bold leaf, highlighted query tokens (all via text nodes) */
+function pathEl(p, leaf, toks){
+  const f = flagsFor(p, toks), split = p.length - leaf.length;
+  const wrap = h('span', {class: 'path'});
+  let i = 0;
+  while (i < p.length){
+    const m = f[i], l = i >= split;
+    let j = i + 1;
+    while (j < p.length && f[j] === m && (j >= split) === l) j++;
+    let node = document.createTextNode(p.slice(i, j));
+    if (m) node = h('mark', null, node);
+    if (l) node = h('b', null, node);
+    wrap.append(node);
+    i = j;
+  }
+  return wrap;
+}
+function hl(text, toks){
+  const f = flagsFor(text, toks), wrap = document.createDocumentFragment();
+  let i = 0;
+  while (i < text.length){
+    const m = f[i]; let j = i + 1;
+    while (j < text.length && f[j] === m) j++;
+    const t = document.createTextNode(text.slice(i, j));
+    wrap.append(m ? h('mark', null, t) : t);
+    i = j;
+  }
+  return wrap;
+}
+const CARET = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 1.5L6.5 5L3 8.5"/></svg>';
+const MAG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
+
+let toastTimer;
+function toast(msg){
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
+}
+function copy(text, label){
+  const done = () => toast('Copied ' + (label || 'to clipboard'));
+  function fallback(){
+    const ta = h('textarea', {style: 'position:fixed;opacity:0'}); ta.value = text;
+    document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch(e){ toast('Copy failed'); }
+    ta.remove();
+  }
+  if (navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(text).then(done, fallback);
+  } else fallback();
+}
+const cmdFor = (res, p) => 'kubectl explain ' + res + (p ? '.' + p : '');
+const browseHref = (res, p) => '#/browse/' + encodeURIComponent(res) + (p ? '?open=' + encodeURIComponent(p) : '');
+function enumChips(str, max){
+  const vals = str.split(/,\s*/).filter(Boolean);
+  const wrap = document.createDocumentFragment();
+  const rest = vals.slice(max);
+  vals.slice(0, max).forEach(v => wrap.append(h('span', {class: 'chip en', text: v})));
+  if (rest.length){
+    const more = h('button', {type: 'button', class: 'chip chip-more', text: '+' + rest.length + ' more'});
+    more.addEventListener('click', e => {
+      e.stopPropagation();
+      const frag = document.createDocumentFragment();
+      rest.forEach(v => frag.append(h('span', {class: 'chip en', text: v})));
+      more.replaceWith(frag);
+    });
+    wrap.append(more);
+  }
+  return wrap;
+}
+
+/* ================= router ================= */
+function parseRoute(){
+  const raw = location.hash.replace(/^#\/?/, '');
+  const qi = raw.indexOf('?');
+  const pathPart = qi < 0 ? raw : raw.slice(0, qi);
+  const params = new URLSearchParams(qi < 0 ? '' : raw.slice(qi + 1));
+  const segs = pathPart.split('/').filter(Boolean).map(decodeURIComponent);
+  return { name: segs[0] || 'home', arg: segs[1], params };
+}
+function go(name, arg, params){
+  let hash = '#/' + name + (arg ? '/' + encodeURIComponent(arg) : '');
+  const qs = new URLSearchParams();
+  for (const k in (params || {})) if (params[k]) qs.set(k, params[k]);
+  const s = qs.toString(); if (s) hash += '?' + s;
+  if (location.hash === hash) render(); else location.hash = hash;
+}
+
+const views = { home: $('#v-home'), search: $('#v-search'), browse: $('#v-browse') };
+const input = $('#q'), box = $('#box'), clearBtn = $('#clear');
+
+function render(){
+  const r = parseRoute();
+  const name = (r.name === 'search' || r.name === 'browse') ? r.name : 'home';
+  document.body.dataset.route = name;
+  document.body.classList.remove('side-open');
+  for (const k in views) views[k].hidden = k !== name;
+  closeSugg();
+  if (name === 'search') renderSearch(r.params);
+  else if (name === 'browse') renderBrowse(r.arg, r.params);
+  else { input.value = ''; syncClear(); document.title = 'Kubernetes Field Explorer'; }
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', render);
+
+/* ================= search box + suggestions ================= */
+const suggEl = $('#sugg');
+let suggItems = [], active = -1;
+
+function syncClear(){ clearBtn.hidden = !input.value; }
+function closeSugg(){
+  suggEl.hidden = true; suggEl.innerHTML = ''; suggItems = []; active = -1;
+  box.classList.remove('open'); input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant');
+}
+function setActive(i){
+  const rows = suggEl.children;
+  if (active >= 0 && rows[active]){ rows[active].classList.remove('on'); rows[active].setAttribute('aria-selected', 'false'); }
+  active = i;
+  if (i >= 0 && rows[i]){
+    rows[i].classList.add('on'); rows[i].setAttribute('aria-selected', 'true');
+    rows[i].scrollIntoView({block: 'nearest'});
+    input.setAttribute('aria-activedescendant', rows[i].id);
+  } else input.removeAttribute('aria-activedescendant');
+}
+function updateSugg(){
+  const v = input.value.trim();
+  syncClear();
+  if (!v){ closeSugg(); return; }
+  const { toks, hits } = search(v, {});
+  suggItems = hits.slice(0, 8);
+  suggEl.innerHTML = '';
+  if (!suggItems.length){ closeSugg(); return; }
+  suggItems.forEach((e, i) => {
+    const li = h('li', {class: 'sg', role: 'option', id: 'sg' + i, 'aria-selected': 'false'});
+    li.innerHTML = MAG;
+    li.append(pathEl(e.p, e.leaf, toks), h('span', {class: 'sg-meta', text: e.type}));
+    li.addEventListener('mousedown', ev => ev.preventDefault());
+    li.addEventListener('click', () => { input.value = e.p; submit(); });
+    suggEl.append(li);
+  });
+  suggEl.hidden = false; box.classList.add('open'); input.setAttribute('aria-expanded', 'true'); active = -1;
+}
+function currentFilters(){
+  const r = parseRoute();
+  if (r.name !== 'search') return {};
+  return { r: r.params.get('r'), req: r.params.get('req'), en: r.params.get('en') };
+}
+function submit(){
+  const v = input.value.trim();
+  closeSugg();
+  if (!v){ go('home'); return; }
+  go('search', null, Object.assign({ q: v }, currentFilters()));
+  input.blur();
+}
+input.addEventListener('input', updateSugg);
+input.addEventListener('focus', () => { if (input.value.trim()) updateSugg(); });
+input.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' && suggItems.length){ e.preventDefault(); setActive((active + 1) % suggItems.length); }
+  else if (e.key === 'ArrowUp' && suggItems.length){ e.preventDefault(); setActive(active <= 0 ? suggItems.length - 1 : active - 1); }
+  else if (e.key === 'Enter' && active >= 0){ e.preventDefault(); input.value = suggItems[active].p; submit(); }
+  else if (e.key === 'Escape'){ if (!suggEl.hidden) closeSugg(); else input.blur(); }
+});
+$('#sf').addEventListener('submit', e => { e.preventDefault(); submit(); });
+clearBtn.addEventListener('click', () => { input.value = ''; syncClear(); closeSugg(); input.focus(); });
+document.addEventListener('click', e => { if (!e.target.closest('#sf')) closeSugg(); });
+
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
+  if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)){
+    e.preventDefault(); input.focus(); input.select();
+  }
+});
+
+$('#random').addEventListener('click', () => {
+  const pool = ENTRIES.filter(e => e.depth >= 2 && e.res.length);
+  const e = pool[Math.floor(Math.random() * pool.length)];
+  go('browse', e.res[0], { open: e.p });
+});
+
+/* ================= home ================= */
+(function home(){
+  const ex = ['containerPort', 'runAsUser', 'tolerations', 'nodeSelector', 'livenessProbe', 'serviceAccountName', 'imagePullPolicy', 'maxUnavailable']
+    .filter(w => LEAVES.indexOf(w) >= 0);
+  const wrap = $('#examples');
+  ex.forEach(w => wrap.append(h('a', {class: 'try', href: '#/search?q=' + encodeURIComponent(w), text: w})));
+  $('#stats').textContent = nodeTotal.toLocaleString() + ' fields across ' + RES.length + ' resources · ' +
+    ENTRIES.length.toLocaleString() + ' unique field paths';
+})();
+
+/* ================= search results ================= */
+const PAGE = 40;
+const fRes = $('#f-res'), fReq = $('#f-req'), fEn = $('#f-en'), fClear = $('#f-clear');
+fRes.append(h('option', {value: '', text: 'All resources (' + RES.length + ')'}));
+RES.forEach(r => fRes.append(h('option', {value: r, text: r})));
+
+function filterState(){ return { r: fRes.value, req: fReq.getAttribute('aria-pressed') === 'true' ? '1' : '', en: fEn.getAttribute('aria-pressed') === 'true' ? '1' : '' }; }
+function pushFilters(){
+  const r = parseRoute(), f = filterState();
+  go('search', null, { q: r.params.get('q') || '', r: f.r, req: f.req, en: f.en });
+}
+fRes.addEventListener('change', pushFilters);
+fReq.addEventListener('click', () => { fReq.setAttribute('aria-pressed', fReq.getAttribute('aria-pressed') !== 'true'); pushFilters(); });
+fEn.addEventListener('click',  () => { fEn.setAttribute('aria-pressed',  fEn.getAttribute('aria-pressed')  !== 'true'); pushFilters(); });
+fClear.addEventListener('click', () => go('search', null, { q: parseRoute().params.get('q') || '' }));
+
+function card(e, toks, f){
+  const shown = f.res ? [f.res] : e.res;
+  const first = shown[0];
+  const title = h('a', {class: 'hit-title', href: browseHref(first, e.p), title: 'Open in ' + first}, pathEl(e.p, e.leaf, toks));
+  const acts = h('span', {class: 'hit-acts'},
+    h('button', {type: 'button', class: 'btn ghost', text: 'Copy path', onclick: () => copy(e.p, 'path')}),
+    h('button', {type: 'button', class: 'btn ghost', text: 'Copy kubectl explain', title: cmdFor(first, e.p),
+                 onclick: () => copy(cmdFor(first, e.p), 'command')}));
+  const meta = h('div', {class: 'hit-meta'}, h('span', {class: 'chip type', text: e.type}),
+    e.req ? h('span', {class: 'chip req', text: 'required'}) : null,
+    e.enum ? enumChips(e.enum, 6) : null, acts);
+
+  const res = h('div', {class: 'hit-res'}, h('span', {text: shown.length === 1 ? 'In' : 'In ' + shown.length + ' resources:'}));
+  const mk = r => h('a', {class: 'rchip', href: browseHref(r, e.p), title: cmdFor(r, e.p), text: r});
+  shown.slice(0, 6).forEach(r => res.append(mk(r)));
+  if (shown.length > 6){
+    const more = h('button', {type: 'button', class: 'chip chip-more', text: '+' + (shown.length - 6) + ' more'});
+    more.addEventListener('click', () => { const frag = document.createDocumentFragment(); shown.slice(6).forEach(r => frag.append(mk(r))); more.replaceWith(frag); });
+    res.append(more);
+  }
+  return h('article', {class: 'hit'}, title, meta, res);
+}
+
+function renderSearch(params){
+  const q = params.get('q') || '';
+  const f = { res: params.get('r') || '', req: params.get('req') === '1', en: params.get('en') === '1' };
+  if (f.res && !DATA[f.res]) f.res = '';
+  input.value = q; syncClear();
+  fRes.value = f.res; fReq.setAttribute('aria-pressed', f.req); fEn.setAttribute('aria-pressed', f.en);
+  fClear.hidden = !(f.res || f.req || f.en);
+  document.title = (q ? q + ' – ' : '') + 'Kubernetes Field Explorer';
+
+  const out = $('#results'), sum = $('#summary');
+  out.innerHTML = '';
+  if (!q.trim() && !(f.res || f.req || f.en)){
+    sum.textContent = '';
+    out.append(h('p', {class: 'notice', text: 'Type a field name, or a few words from its path, like "container port" or "spec.containers".'}));
+    return;
+  }
+  const t0 = performance.now();
+  const { toks, hits } = search(q, f);
+  const ms = (performance.now() - t0) / 1000;
+
+  if (!hits.length){
+    sum.textContent = '';
+    const n = h('div', {class: 'notice'}, h('p', null, 'No fields match ', h('strong', {text: q || 'these filters'}), '.'));
+    if (f.res || f.req || f.en) n.append(h('p', null, 'Try ', h('button', {type: 'button', class: 'linkbtn', text: 'clearing the filters', onclick: () => fClear.click()}), '.'));
+    const dym = q ? didYouMean(q) : [];
+    if (dym.length){
+      const p = h('p', {class: 'dym'}, 'Did you mean: ');
+      dym.forEach((w, i) => { if (i) p.append(', '); p.append(h('a', {href: '#/search?q=' + encodeURIComponent(w), text: w})); });
+      n.append(p);
+    }
+    out.append(n);
+    return;
+  }
+  const resSet = new Set();
+  for (const e of hits) for (const r of e.res) resSet.add(r);
+  const nr = f.res ? 1 : resSet.size;
+  sum.textContent = 'About ' + hits.length.toLocaleString() + ' field path' + (hits.length === 1 ? '' : 's') +
+    ' in ' + nr + ' resource' + (nr === 1 ? '' : 's') + ' (' + ms.toFixed(3) + ' seconds)';
+
+  let shownCount = 0;
+  const moreWrap = h('div', {class: 'more'});
+  function more(){
+    const frag = document.createDocumentFragment();
+    hits.slice(shownCount, shownCount + PAGE).forEach(e => frag.append(card(e, toks, f)));
+    shownCount = Math.min(hits.length, shownCount + PAGE);
+    out.insertBefore(frag, moreWrap);
+    moreWrap.innerHTML = '';
+    if (shownCount < hits.length)
+      moreWrap.append(h('button', {type: 'button', class: 'btn', text: 'Show ' + Math.min(PAGE, hits.length - shownCount) + ' more (' + (hits.length - shownCount).toLocaleString() + ' left)', onclick: more}));
+  }
+  out.append(moreWrap);
+  more();
+}
+
+/* ================= browse ================= */
+const rlist = $('#rlist');
+RES.forEach(r => {
+  const a = h('a', {href: browseHref(r), 'data-res': r, title: r + ' · ' + DATA[r].kind}, shortOf(r));
+  const g = groupOf(r);
+  if (g !== 'core') a.append(h('span', {text: '.' + g}));
+  rlist.append(h('li', {'data-q': (r + ' ' + DATA[r].kind).toLowerCase()}, a));
+});
+$('#rfilter').addEventListener('input', e => {
+  const v = e.target.value.trim().toLowerCase();
+  for (const li of rlist.children) li.hidden = !!v && li.dataset.q.indexOf(v) < 0;
+});
+$('#toggle-side').addEventListener('click', () => document.body.classList.toggle('side-open'));
+
+let ctx = null;   // current tree context
+const treeWrap = $('#tree-wrap'), tfilter = $('#tfilter');
+
+function treeItem(node, prefix, c){
+  const p = prefix ? prefix + '.' + node.name : node.name;
+  const has = node.children.length > 0;
+  const li = h('li', {class: 'node'});
+  const row = h('div', {class: 'row' + (has ? ' has' : '')});
+  const item = { li, row, p, open: false, sub: null, kids: [], has };
+  c.map.set(p, item);
+
+  let caret;
+  if (has){
+    caret = h('button', {type: 'button', class: 'caret', 'aria-expanded': 'false', 'aria-label': 'Expand ' + node.name});
+    caret.innerHTML = CARET;
+    row.append(caret);
+  } else row.append(h('span', {class: 'spacer'}));
+
+  const nameEl = h('span', {class: 'name'});
+  nameEl.append(c.toks.length ? hl(node.name, c.toks) : document.createTextNode(node.name));
+  row.append(nameEl, h('span', {class: 'chip type', text: node.type}));
+  if (node.required) row.append(h('span', {class: 'chip req', text: 'required'}));
+  if (node.enum) row.append(h('span', {class: 'enums'}, enumChips(node.enum, 4)));
+  row.append(h('span', {class: 'acts'},
+    h('button', {type: 'button', class: 'btn ghost', text: 'path', title: 'Copy ' + p, onclick: ev => { ev.stopPropagation(); copy(p, 'path'); }}),
+    h('button', {type: 'button', class: 'btn ghost', text: 'kubectl', title: cmdFor(c.res, p), onclick: ev => { ev.stopPropagation(); copy(cmdFor(c.res, p), 'command'); }})));
+  li.append(row);
+
+  item.setOpen = function(o){
+    if (!has) return;
+    if (o && !item.sub){
+      item.sub = h('ul', {class: 'tree'});
+      node.children.forEach(ch => { const k = treeItem(ch, p, c); item.kids.push(k); item.sub.append(k.li); });
+      li.append(item.sub);
+    }
+    item.open = o; li.classList.toggle('open', o);
+    caret.setAttribute('aria-expanded', o); caret.setAttribute('aria-label', (o ? 'Collapse ' : 'Expand ') + node.name);
+    if (item.sub) item.sub.hidden = !o;
+  };
+  if (has){
+    row.addEventListener('click', ev => { if (!ev.target.closest('.acts') && !ev.target.closest('.chip-more')) item.setOpen(!item.open); });
+  }
+  if (has && node._open) item.setOpen(true);
+  return item;
+}
+
+/* keep nodes that match every token in name/type/enum, plus their ancestors */
+function prune(nodes, toks){
+  const out = [];
+  for (const n of nodes){
+    const text = (n.name + ' ' + n.type + ' ' + (n.enum || '')).toLowerCase();
+    const self = toks.every(t => text.includes(t));
+    const kept = prune(n.children, toks);
+    if (kept.length) out.push(Object.assign({}, n, { children: kept, _open: true }));
+    else if (self) out.push(n);
+  }
+  return out;
+}
+function expandAll(items){ items.forEach(i => { if (i.has){ i.setOpen(true); expandAll(i.kids); } }); }
+
+function buildTree(resName, filterText, openPath){
+  const r = DATA[resName];
+  const toks = filterText.toLowerCase().split(/\s+/).filter(Boolean);
+  treeWrap.innerHTML = '';
+  ctx = { res: resName, map: new Map(), roots: [], toks };
+  if (!r.fields.length){
+    treeWrap.append(h('p', {class: 'notice'}, h('strong', {text: 'No fields were parsed for this resource. '}),
+      'Its section in k8s_explain_all.txt has a KIND and VERSION but no FIELDS block, so there was nothing to parse. Re-export it with ',
+      h('code', {text: 'kubectl explain ' + resName + ' --recursive'}), ' and rebuild.'));
+    $('#tcount').textContent = '0 fields';
+    return;
+  }
+  const nodes = toks.length ? prune(r.fields, toks) : r.fields;
+  if (toks.length && !nodes.length){
+    treeWrap.append(h('p', {class: 'notice', text: 'No fields in ' + resName + ' match "' + filterText + '".'}));
+    $('#tcount').textContent = '0 matches';
+    return;
+  }
+  const ul = h('ul', {class: 'tree', id: 'tree'});
+  nodes.forEach(n => { const k = treeItem(n, '', ctx); ctx.roots.push(k); ul.append(k.li); });
+  treeWrap.append(ul);
+  $('#tcount').textContent = toks.length ? countNodes(nodes).toLocaleString() + ' shown (filtered)' : countNodes(r.fields).toLocaleString() + ' fields';
+
+  if (openPath && !toks.length){
+    const segs = openPath.split('.');
+    for (let i = 1; i <= segs.length; i++){
+      const it = ctx.map.get(segs.slice(0, i).join('.'));
+      if (!it) break;
+      if (i < segs.length) it.setOpen(true);
+      else {
+        it.row.classList.add('flash');
+        requestAnimationFrame(() => it.row.scrollIntoView({block: 'center'}));
+      }
+    }
+  }
+}
+
+function renderBrowse(arg, params){
+  const name = (arg && DATA[arg]) ? arg : (DATA.pods ? 'pods' : RES[0]);
+  const r = DATA[name];
+  const g = groupOf(name);
+  document.title = r.kind + ' (' + name + ') – Kubernetes Field Explorer';
+  input.value = ''; syncClear();
+
+  for (const a of rlist.querySelectorAll('a')){
+    if (a.dataset.res === name) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  const side = $('#side'), cur = rlist.querySelector('a[aria-current]');
+  if (cur){
+    const sr = side.getBoundingClientRect(), ar = cur.getBoundingClientRect();
+    if (ar.top < sr.top || ar.bottom > sr.bottom) side.scrollTop += ar.top - sr.top - side.clientHeight / 2;
+  }
+  const title = $('#btitle'); title.innerHTML = '';
+  title.append(r.kind, h('small', {text: name + ' · ' + (g === 'core' ? '' : g + '/') + r.version}));
+  $('#bdesc').textContent = r.description || '';
+  tfilter.value = params.get('f') || '';
+  buildTree(name, tfilter.value, params.get('open') || '');
+}
+
+let tfTimer;
+tfilter.addEventListener('input', () => {
+  clearTimeout(tfTimer);
+  tfTimer = setTimeout(() => buildTree(ctx.res, tfilter.value, ''), 120);
+});
+$('#expand').addEventListener('click', () => { if (ctx) expandAll(ctx.roots); });
+$('#collapse').addEventListener('click', () => { if (ctx) ctx.roots.forEach(i => i.setOpen(false)); });
+
+/* ================= theme ================= */
+$('#theme').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('k8s-theme', root.dataset.theme); } catch(e){}
+});
+try { const t = localStorage.getItem('k8s-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch(e){}
+
+render();
+})();
+</script>
+</body>
+</html>
