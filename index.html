@@ -726,9 +726,17 @@ function valueHintsFor(resName, path, node){
   // Every resource has fixed identity fields; API version is derived from its
   // served group/version rather than guessed from the field's generic string type.
   if (path === 'apiVersion'){
+    const configVersions = {
+      'config-kubeconfig':'v1',
+      'config-kubelet':'kubelet.config.k8s.io/v1beta1',
+      'config-kube-proxy':'kubeproxy.config.k8s.io/v1alpha1',
+      'config-kubeadm':'kubeadm.k8s.io/v1beta4',
+      'config-scheduler':'kubescheduler.config.k8s.io/v1',
+      'config-apiserver':'apiserver.config.k8s.io/v1'
+    };
     const group = groupOf(resName);
-    const apiVersion = group === 'core' ? r.version : group + '/' + r.version;
-    hints.push({kind:'value', label:apiVersion, title:'Resource API version'});
+    const apiVersion = configVersions[resName] || (group === 'core' ? r.version : group + '/' + r.version);
+    hints.push({kind:'value', label:apiVersion, title:'API version'});
   } else if (path === 'kind' && node.children.length === 0 && r.kind && !/documents|configuration documents/.test(r.kind)){
     hints.push({kind:'value', label:r.kind, title:'Resource kind'});
   }
