@@ -25,9 +25,7 @@
       fields: fields([
         str("apiVersion", "Configuration API version. For this schema, use v1.", true),
         str("kind", "Object kind. The kubeconfig root object uses Config.", true, "Config"),
-        obj("preferences", "Preferences", "Client preferences. Currently reserved and normally empty.", [
-          map("colors", "boolean", "Whether the client should use colored output.")
-        ]),
+        obj("preferences", "Preferences", "Client preferences. Currently reserved and normally empty."),
         arr("clusters", "[]NamedCluster", "Named cluster connection definitions.", [
           str("name", "Unique name used to reference this cluster.", true),
           obj("cluster", "Cluster", "Connection details for the Kubernetes API server.", [
@@ -138,7 +136,7 @@
         integer("eventBurst", "Burst allowance for event creation."),
         str("tlsCertFile", "Path to the kubelet serving TLS certificate."),
         str("tlsPrivateKeyFile", "Path to the kubelet serving TLS private key."),
-        str("rotateCertificates", "Whether kubelet client certificates are rotated."),
+        bool("rotateCertificates", "Whether kubelet client certificates are rotated."),
         bool("serverTLSBootstrap", "Requests a serving certificate through the certificates API."),
         map("systemReserved", "map[string]string", "Resource reservations for OS/system daemons, e.g. cpu and memory."),
         map("kubeReserved", "map[string]string", "Resource reservations for Kubernetes system daemons."),
@@ -161,9 +159,15 @@
       fields: fields([
         str("apiVersion", "Configuration API version: kubeproxy.config.k8s.io/v1alpha1.", true),
         str("kind", "Object kind: KubeProxyConfiguration.", true, "KubeProxyConfiguration"),
-        str("clientConnection", "Client connection settings for the API server."),
+        obj("clientConnection", "ClientConnectionConfiguration", "Client connection settings for the API server.", [
+          str("kubeconfig", "Path to the kubeconfig used to connect to the API server."),
+          str("acceptContentTypes", "Accepted content types for API requests."),
+          str("contentType", "Content type used for API requests."),
+          integer("qps", "Maximum queries per second to the API server."),
+          integer("burst", "Burst allowance for API requests.")
+        ]),
         str("bindAddress", "Primary address on which kube-proxy binds."),
-        integer("healthzBindAddress", "Address and port used by the health endpoint."),
+        str("healthzBindAddress", "Address and port used by the health endpoint."),
         str("metricsBindAddress", "Address and port used by the metrics endpoint."),
         str("hostnameOverride", "Node name override used by kube-proxy."),
         str("clusterCIDR", "CIDR range used to detect traffic from Pods."),
