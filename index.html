@@ -218,7 +218,7 @@ ul.tree ul.tree{margin-left:10px;padding-left:14px;border-left:1px solid var(--l
   </form>
 
   <nav class="top-nav" aria-label="Views">
-    <a class="nav-link" data-r="browse" href="#/browse">Browse<span class="long"> resources</span></a>
+    <a class="nav-link" data-r="browse" href="#/browse">Browse<span class="long"> reference</span></a>
     <button class="icon-btn" id="theme" type="button" aria-label="Toggle light / dark theme" title="Toggle theme">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg>
     </button>
@@ -248,8 +248,8 @@ ul.tree ul.tree{margin-left:10px;padding-left:14px;border-left:1px solid var(--l
 
   <!-- BROWSE -->
   <section id="v-browse" class="browse" hidden>
-    <aside id="side" aria-label="Resources">
-      <input id="rfilter" type="search" placeholder="Filter resources" aria-label="Filter resources">
+    <aside id="side" aria-label="Reference entries">
+      <input id="rfilter" type="search" placeholder="Filter references" aria-label="Filter references">
       <ul id="rlist"></ul>
     </aside>
     <div id="bmain">
@@ -313,6 +313,7 @@ function h(tag, props){
 function groupOf(n){ if (n.startsWith('config-')) return 'configuration'; const i = n.indexOf('.'); return i < 0 ? 'core' : n.slice(i + 1); }
 function shortOf(n){ if (n.startsWith('config-')) return n.slice(7); const i = n.indexOf('.'); return i < 0 ? n : n.slice(0, i); }
 function resRank(n){
+  if (n.startsWith('config-')) return 3;
   if (n.indexOf('.') < 0) return 0;
   const g = groupOf(n);
   return (/^(apps|batch|autoscaling|policy)$/.test(g) || /(^|\.)k8s\.io$/.test(g)) ? 1 : 2;
