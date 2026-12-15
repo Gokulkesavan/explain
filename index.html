@@ -168,6 +168,11 @@ ul.tree ul.tree{margin-left:10px;padding-left:14px;border-left:1px solid var(--l
 @keyframes flash{from{background:var(--mark)}to{background:transparent}}
 .row .chip{overflow-wrap:anywhere;min-width:0}
 .row .enums{display:flex;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%}
+.value-hints{display:flex;gap:4px;flex-wrap:wrap;min-width:0;max-width:100%}
+.value-hint{display:inline-block;font:11.5px/1.55 var(--mono);padding:0 7px;border-radius:9px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);overflow-wrap:anywhere}
+.value-hint.default{color:var(--type);border-color:transparent;background:color-mix(in srgb,var(--type) 10%,var(--bg))}
+.value-hint.example{color:var(--accent);border-color:transparent;background:var(--accent-bg)}
+.value-hint.dynamic{color:var(--muted);border-style:dashed}
 
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);
   padding:8px 16px;border-radius:8px;font-size:.88rem;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:90}
@@ -715,6 +720,43 @@ $('#toggle-side').addEventListener('click', () => document.body.classList.toggle
 let ctx = null;   // current tree context
 const treeWrap = $('#tree-wrap'), tfilter = $('#tfilter');
 
+function valueHintsFor(resName, path, node){
+  const r = DATA[resName] || {};
+  const hints = [];
+  // Every resource has fixed identity fields; API version is derived from its
+  // served group/version rather than guessed from the field's generic string type.
+  if (path === 'apiVersion'){
+    const group = groupOf(resName);
+    const apiVersion = group === 'core' ? r.version : group + '/' + r.version;
+    hints.push({kind:'value', label:apiVersion, title:'Resource API version'});
+  } else if (path === 'kind' && node.children.length === 0 && r.kind && !/documents|configuration documents/.test(r.kind)){
+    hints.push({kind:'value', label:r.kind, title:'Resource kind'});
+  }
+  if (resName === 'services'){
+    const service = {
+      'spec.type': [{kind:'default',label:'Default: ClusterIP'}],
+      'spec.ports.protocol': [{kind:'default',label:'Default: TCP'}],
+      'spec.ports.port': [{kind:'example',label:'Example: 80'}],
+      'spec.ports.targetPort': [{kind:'default',label:'Defaults to port'},{kind:'example',label:'Example: 8080'}],
+      'spec.clusterIP': [{kind:'dynamic',label:'Allocated by Kubernetes'}],
+      'spec.clusterIPs': [{kind:'dynamic',label:'Allocated by Kubernetes'}],
+      'spec.ports.nodePort': [{kind:'dynamic',label:'Allocated for NodePort / LoadBalancer'}]
+    };
+    if (service[path]) hints.push(...service[path]);
+  }
+  return hints;
+}
+function appendValueHints(row, hints){
+  if (!hints.length) return;
+  const wrap = h('span', {class:'value-hints', 'aria-label':'Field values'});
+  for (const hint of hints){
+    const chip = h('span', {class:'value-hint ' + (hint.kind || 'value'), text:hint.label});
+    if (hint.title) chip.title = hint.title;
+    wrap.append(chip);
+  }
+  row.append(wrap);
+}
+
 function treeItem(node, prefix, c){
   const p = prefix ? prefix + '.' + node.name : node.name;
   const has = node.children.length > 0;
@@ -733,6 +775,7 @@ function treeItem(node, prefix, c){
   const nameEl = h('span', {class: 'name'});
   nameEl.append(c.toks.length ? hl(node.name, c.toks) : document.createTextNode(node.name));
   row.append(nameEl, h('span', {class: 'chip type', text: node.type}));
+  appendValueHints(row, valueHintsFor(c.res, p, node));
   if (node.description) row.append(h('span', {class: 'field-desc', text: node.description}));
   if (node.required) row.append(h('span', {class: 'chip req', text: 'required'}));
   if (node.enum) row.append(h('span', {class: 'enums'}, enumChips(node.enum, 4)));
@@ -761,12 +804,16 @@ function treeItem(node, prefix, c){
 }
 
 /* keep nodes that match every token in name/type/enum, plus their ancestors */
-function prune(nodes, toks){
+let activeSearchResource = '';
+function prune(nodes, toks, prefix){
+  prefix = prefix || '';
   const out = [];
   for (const n of nodes){
-    const text = (n.name + ' ' + n.type + ' ' + (n.enum || '')).toLowerCase();
+    const p = prefix ? prefix + '.' + n.name : n.name;
+    const hints = valueHintsFor(activeSearchResource, p, n).map(x => x.label).join(' ');
+    const text = (n.name + ' ' + n.type + ' ' + (n.enum || '') + ' ' + hints).toLowerCase();
     const self = toks.every(t => text.includes(t));
-    const kept = prune(n.children, toks);
+    const kept = prune(n.children, toks, p);
     if (kept.length) out.push(Object.assign({}, n, { children: kept, _open: true }));
     else if (self) out.push(n);
   }
@@ -786,7 +833,8 @@ function buildTree(resName, filterText, openPath){
     $('#tcount').textContent = '0 fields';
     return;
   }
-  const nodes = toks.length ? prune(r.fields, toks) : r.fields;
+  activeSearchResource = resName;
+  const nodes = toks.length ? prune(r.fields, toks, '') : r.fields;
   if (toks.length && !nodes.length){
     treeWrap.append(h('p', {class: 'notice', text: 'No fields in ' + resName + ' match "' + filterText + '".'}));
     $('#tcount').textContent = '0 matches';
