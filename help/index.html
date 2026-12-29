@@ -57,7 +57,7 @@ function lineCount(s){return s.length?s.split(/\r\n|\r|\n/).length:0}
 function setStats(){ $('inputStats').textContent=lineCount(src.value)+' lines · '+src.value.length+' characters'; }
 function addIssue(kind,title,detail){const d=document.createElement('div');d.className='issue';const b=document.createElement('b');b.textContent=title;d.append(b);if(detail){const sm=document.createElement('small');sm.textContent=detail;d.append(sm)}results.append(d)}
 function inspectIndent(text){
- const lines=text.split(/\r\n|\r|\n/),issues=[];let previous=-1,seenWidths=new Set();
+ const lines=text.split(/\r\n|\r|\n/),issues=[];let previous=-1;
  lines.forEach((line,i)=>{if(!line.trim()||/^\s*#/.test(line))return;const lead=(line.match(/^[ \t]*/)||[''])[0];if(lead.includes('\t'))issues.push({line:i+1,title:'Tab character used for indentation',detail:'YAML indentation must use spaces, not tabs.'});const spaces=lead.replace(/\t/g,'  ').length;if(spaces%2!==0)issues.push({line:i+1,title:'Odd indentation width',detail:'Indentation is not aligned to a 2-space boundary. Confirm the intended nesting.'});if(previous>=0&&spaces>previous&&spaces-previous>4)issues.push({line:i+1,title:'Large indentation jump',detail:'Indentation increases by more than one common nesting level.'});previous=spaces;});
  return issues;
 }
