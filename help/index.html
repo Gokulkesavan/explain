@@ -52,30 +52,29 @@ spec:
           ports:
             - containerPort: 80
 `;
-let parsed=null,formatted='';
+let parsed=[],hasParsed=false,formatted='';
 function lineCount(s){return s.length?s.split(/\r\n|\r|\n/).length:0}
 function setStats(){ $('inputStats').textContent=lineCount(src.value)+' lines · '+src.value.length+' characters'; }
 function addIssue(kind,title,detail){const d=document.createElement('div');d.className='issue';const b=document.createElement('b');b.textContent=title;d.append(b);if(detail){const sm=document.createElement('small');sm.textContent=detail;d.append(sm)}results.append(d)}
 function inspectIndent(text){
  const lines=text.split(/\r\n|\r|\n/),issues=[];let previous=-1,seenWidths=new Set();
- lines.forEach((line,i)=>{if(!line.trim()||/^\s*#/.test(line))return;const lead=(line.match(/^[ \t]*/)||[''])[0];if(lead.includes('\t'))issues.push({line:i+1,title:'Tab character used for indentation',detail:'YAML indentation must use spaces, not tabs.'});const spaces=lead.replace(/\t/g,'  ').length;if(spaces%2!==0)issues.push({line:i+1,title:'Odd indentation width',detail:'Indentation is not aligned to a 2-space boundary. Confirm the intended nesting.'});if(spaces>0)seenWidths.add(spaces%4);if(previous>=0&&spaces>previous&&spaces-previous>4)issues.push({line:i+1,title:'Large indentation jump',detail:'Indentation increases by more than one common nesting level.'});previous=spaces;});
- if(seenWidths.size>1)issues.push({line:0,title:'Mixed indentation pattern',detail:'The document uses inconsistent indentation widths. Valid YAML can use different widths, so review before changing structure.'});
+ lines.forEach((line,i)=>{if(!line.trim()||/^\s*#/.test(line))return;const lead=(line.match(/^[ \t]*/)||[''])[0];if(lead.includes('\t'))issues.push({line:i+1,title:'Tab character used for indentation',detail:'YAML indentation must use spaces, not tabs.'});const spaces=lead.replace(/\t/g,'  ').length;if(spaces%2!==0)issues.push({line:i+1,title:'Odd indentation width',detail:'Indentation is not aligned to a 2-space boundary. Confirm the intended nesting.'});if(previous>=0&&spaces>previous&&spaces-previous>4)issues.push({line:i+1,title:'Large indentation jump',detail:'Indentation increases by more than one common nesting level.'});previous=spaces;});
  return issues;
 }
 function showEmpty(){results.innerHTML='<p class="muted">Enter YAML and select Validate YAML.</p>'}
 function validate(){
- const text=src.value;setStats();parsed=null;formatted='';formatBtn.disabled=true;copyBtn.disabled=true;downloadBtn.disabled=true;results.innerHTML='';
+ const text=src.value;setStats();parsed=[];hasParsed=false;formatted='';formatBtn.disabled=true;copyBtn.disabled=true;downloadBtn.disabled=true;results.innerHTML='';
  if(!text.trim()){results.innerHTML='<p class="muted">No YAML supplied. Paste content or open a YAML file.</p>';$('resultStats').textContent='Empty input';return}
  if(!window.jsyaml){results.innerHTML='<div class="status error"><span class="dot"></span>YAML parser unavailable</div><p class="muted">The parser library could not be loaded. Check your network connection and reload this page.</p>';$('resultStats').textContent='Parser unavailable';return}
  const ind=inspectIndent(text);let doc;
- try{doc=jsyaml.load(text,{json:false});parsed=doc}
+ try{doc=jsyaml.loadAll(text);parsed=doc;hasParsed=true}
  catch(e){const m=String(e.reason||e.message||e);const match=m.match(/line (\d+), column (\d+)/i);const line=match?Number(match[1]):(e.mark&&Number.isInteger(e.mark.line)?e.mark.line+1:null);const col=match?Number(match[2]):(e.mark&&Number.isInteger(e.mark.column)?e.mark.column+1:null);results.innerHTML='<div class="status error"><span class="dot"></span>YAML syntax error</div>';addIssue('error',line?'Line '+line+(col?', column '+col:'')+': '+m:m,'The document could not be parsed. Fix this error before formatting.');$('resultStats').textContent='Invalid YAML';if(ind.length){ind.forEach(x=>addIssue('warn',x.title,x.detail+(x.line?' (line '+x.line+')':'')))}return}
  const status=document.createElement('div');status.className='status ok';status.innerHTML='<span class="dot"></span>YAML syntax is valid';results.append(status);
  if(ind.length){const note=document.createElement('p');note.className='muted';note.textContent='Indentation observations (these are heuristics, not necessarily YAML errors):';results.append(note);ind.forEach(x=>addIssue('warn',x.title,x.detail+(x.line?' (line '+x.line+')':'')))}else{const p=document.createElement('p');p.className='muted';p.textContent='No obvious tab or indentation consistency issues detected.';results.append(p)}
- const count=Array.isArray(doc)?doc.length:(doc&&typeof doc==='object'?Object.keys(doc).length:0);$('resultStats').textContent='Valid · '+count+' top-level '+(Array.isArray(doc)?'items':doc&&typeof doc==='object'?'keys':'scalar');formatBtn.disabled=false;
+ const count=doc.length;$('resultStats').textContent='Valid · '+count+' YAML document'+(count===1?'':'s');formatBtn.disabled=false;
 }
-function format(){if(parsed===null&&src.value.trim()!==''){validate();if(parsed===null)return}if(!src.value.trim())return;try{formatted=jsyaml.dump(parsed,{indent:Number($('indent').value),lineWidth:-1,noRefs:true,sortKeys:false,quotingType:"'",forceQuotes:false, noCompatMode:true});$('source').value=formatted;setStats();validate();copyBtn.disabled=false;downloadBtn.disabled=false;formatted=src.value;const p=document.createElement('p');p.className='muted';p.textContent='Formatted output is now in the editor. Compare it with your original before using it; comments and original scalar style may not be retained.';results.append(p)}catch(e){addIssue('error','Formatting failed',e.message)}}
-src.addEventListener('input',()=>{setStats();parsed=null;formatBtn.disabled=true;copyBtn.disabled=true;downloadBtn.disabled=true;$('resultStats').textContent='Not checked'});
+function format(){if(!hasParsed&&src.value.trim()!==''){validate();if(!hasParsed)return}if(!src.value.trim())return;try{formatted=parsed.map((doc,i)=>jsyaml.dump(doc,{indent:Number($('indent').value),lineWidth:-1,noRefs:true,sortKeys:false,quotingType:"'",forceQuotes:false,noCompatMode:true})).join('---\\n');$('source').value=formatted;setStats();validate();copyBtn.disabled=false;downloadBtn.disabled=false;formatted=src.value;const p=document.createElement('p');p.className='muted';p.textContent='Formatted output is now in the editor. Compare it with your original before using it; comments and original scalar style may not be retained.';results.append(p)}catch(e){addIssue('error','Formatting failed',e.message)}}
+src.addEventListener('input',()=>{setStats();parsed=[];hasParsed=false;formatBtn.disabled=true;copyBtn.disabled=true;downloadBtn.disabled=true;$('resultStats').textContent='Not checked'});
 $('check').addEventListener('click',validate);formatBtn.addEventListener('click',format);
 $('sample').addEventListener('click',()=>{src.value=sample;setStats();validate()});
 $('fileBtn').addEventListener('click',()=>$('file').click());
