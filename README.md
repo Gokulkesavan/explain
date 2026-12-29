@@ -25,6 +25,12 @@ Each entry records its schema version, category, source, and official reference 
 
 **Coverage note:** this first supplemental release is a curated navigable subset, not a claim that every field in every upstream configuration type has been transcribed. The official reference link on each entry remains authoritative for fields not yet represented here. In particular, kubeadm's document kinds and several component sections are intentionally surfaced at a high level and need deeper expansion.
 
+## YAML Help
+
+The `/help/` subsection provides a browser-side YAML syntax checker and formatter for single- and multi-document YAML. It reports parser errors with line/column details when available, flags common indentation hazards (including tabs), and formats valid YAML using a selected indentation width. Formatting is deliberately separate from validation: it does not guess how to repair structurally invalid YAML or invent Kubernetes fields.
+
+The checker uses js-yaml 4.1.0 from jsDelivr, so the YAML Help page currently needs an internet connection to load its parser. The rest of the field explorer remains static and offline-capable.
+
 ## Where the authoritative data comes from
 
 The Kubernetes project publishes a dedicated **Configuration APIs** reference for formats used by kubelet, kube-apiserver, kube-scheduler, kubeconfig, kubeadm and other tools/components. These are often called “unpublished APIs” because they are not ordinary REST resources served by the cluster API server.
