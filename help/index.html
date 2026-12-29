@@ -75,7 +75,8 @@ function parserAdvice(message,lineText){
  if(t && !t.startsWith('-') && !t.startsWith('#') && !t.includes(':') && !/^[>|][-+0-9]*$/.test(t))return 'This line may be missing a key/value separator (:). If it is a mapping entry, use key: value. If it is a string, quote it or place it under the intended key.';
  return 'Use the reported line and column as the starting point, then inspect the previous non-empty line too: indentation and unclosed values often make the parser fail one line after the actual mistake.';
 }
-function indentAdvice(title){if(title.includes('Tab'))return 'Use spaces only. The Apply safe fixes button converts leading tabs to spaces without changing the rest of the line.';if(title.includes('Odd indentation'))return 'Compare this line with sibling keys under the same parent. Align sibling keys at the same column; increase indentation only when entering a child mapping or sequence.';return 'Check the parent key and its children. A normal nested level is commonly two spaces; align list markers with other items in the same sequence.';}\nfunction addErrorContext(text,line,col,message){
+function indentAdvice(title){if(title.includes('Tab'))return 'Use spaces only. The Apply safe fixes button converts leading tabs to spaces without changing the rest of the line.';if(title.includes('Odd indentation'))return 'Compare this line with sibling keys under the same parent. Align sibling keys at the same column; increase indentation only when entering a child mapping or sequence.';return 'Check the parent key and its children. A normal nested level is commonly two spaces; align list markers with other items in the same sequence.';}
+function addErrorContext(text,line,col,message){
  const lines=text.split(/\r\n|\r|\n/),idx=line?line-1:-1;
  const near=idx>=0?lines[idx]:'';const advice=parserAdvice(message,near);
  if(idx>=0){
