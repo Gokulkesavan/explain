@@ -377,6 +377,28 @@ function search(q, f){
   return { toks, hits: out.map(x => x[1]) };
 }
 
+/* ================= resource-name search =================
+   Resolve exact resource names/kinds before field search. This keeps
+   "Deployment" and "Pod" as navigation requests, not field queries. */
+function exactResource(q){
+  const v = q.trim().toLowerCase();
+  if (!v) return '';
+  const matches = RES.filter(r =>
+    r.toLowerCase() === v ||
+    shortOf(r).toLowerCase() === v ||
+    (DATA[r].kind || '').toLowerCase() === v
+  );
+  return matches.length === 1 ? matches[0] : '';
+}
+function resourceSuggestions(q){
+  const v = q.trim().toLowerCase();
+  if (!v) return [];
+  return RES.filter(r => {
+    const names = [r, shortOf(r), DATA[r].kind || ''].map(x => x.toLowerCase());
+    return names.some(x => x.startsWith(v));
+  }).slice(0, 4).map(r => ({ resource: r, p: r, leaf: DATA[r].kind || r, type: 'resource' }));
+}
+
 function lev(a, b){
   const m = a.length, n = b.length;
   let prev = Array.from({length: n + 1}, (_, i) => i);
@@ -540,15 +562,24 @@ function updateSugg(){
   syncClear();
   if (!v){ closeSugg(); return; }
   const { toks, hits } = search(v, {});
-  suggItems = hits.slice(0, 8);
+  const resources = resourceSuggestions(v);
+  suggItems = resources.concat(hits.slice(0, Math.max(0, 8 - resources.length)));
   suggEl.innerHTML = '';
   if (!suggItems.length){ closeSugg(); return; }
   suggItems.forEach((e, i) => {
     const li = h('li', {class: 'sg', role: 'option', id: 'sg' + i, 'aria-selected': 'false'});
     li.innerHTML = MAG;
-    li.append(pathEl(e.p, e.leaf, toks), h('span', {class: 'sg-meta', text: e.type}));
+    if (e.resource) {
+      li.append(h('span', {class: 'path'}, h('b', {text: e.leaf})),
+        h('span', {class: 'sg-meta', text: 'resource · ' + e.resource}));
+    } else {
+      li.append(pathEl(e.p, e.leaf, toks), h('span', {class: 'sg-meta', text: e.type}));
+    }
     li.addEventListener('mousedown', ev => ev.preventDefault());
-    li.addEventListener('click', () => { input.value = e.p; submit(); });
+    li.addEventListener('click', () => {
+      if (e.resource) { closeSugg(); go('browse', e.resource); input.blur(); }
+      else { input.value = e.p; submit(); }
+    });
     suggEl.append(li);
   });
   suggEl.hidden = false; box.classList.add('open'); input.setAttribute('aria-expanded', 'true'); active = -1;
@@ -562,6 +593,12 @@ function submit(){
   const v = input.value.trim();
   closeSugg();
   if (!v){ go('home'); return; }
+  const resource = exactResource(v);
+  if (resource) {
+    go('browse', resource);
+    input.blur();
+    return;
+  }
   go('search', null, Object.assign({ q: v }, currentFilters()));
   input.blur();
 }
@@ -570,7 +607,12 @@ input.addEventListener('focus', () => { if (input.value.trim()) updateSugg(); })
 input.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' && suggItems.length){ e.preventDefault(); setActive((active + 1) % suggItems.length); }
   else if (e.key === 'ArrowUp' && suggItems.length){ e.preventDefault(); setActive(active <= 0 ? suggItems.length - 1 : active - 1); }
-  else if (e.key === 'Enter' && active >= 0){ e.preventDefault(); input.value = suggItems[active].p; submit(); }
+  else if (e.key === 'Enter' && active >= 0){
+    e.preventDefault();
+    const selected = suggItems[active];
+    if (selected.resource) { closeSugg(); go('browse', selected.resource); input.blur(); }
+    else { input.value = selected.p; submit(); }
+  }
   else if (e.key === 'Escape'){ if (!suggEl.hidden) closeSugg(); else input.blur(); }
 });
 $('#sf').addEventListener('submit', e => { e.preventDefault(); submit(); });
